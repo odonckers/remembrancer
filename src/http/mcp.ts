@@ -1,8 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { z } from "zod";
 import type { Ctx } from "../context.js";
-import { WRITABLE_KINDS, CLASSIFICATIONS, SOURCE_TYPES, type Caller } from "../domain.js";
+import type { Caller } from "../domain.js";
+import { ForgetInput, RecallInput, RememberInput } from "../services/memory.js";
 import { VERSION } from "../version.js";
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -24,12 +24,7 @@ export function mcpServerFor(ctx: Ctx, caller: Caller) {
     {
       title: "Recall memories",
       description: "Search memories that everyone in the channel may see. Returns the best matches, newest first on ties.",
-      inputSchema: {
-        query: z.string().max(1000).describe("Words to search for. Empty returns the most recent memories."),
-        channel_id: z.string().uuid().optional().describe("Channel to recall in. Defaults to the grant's channel."),
-        kinds: z.array(z.enum(WRITABLE_KINDS)).optional(),
-        limit: z.number().int().min(1).max(50).optional(),
-      },
+      inputSchema: RecallInput.shape,
       annotations: { readOnlyHint: true },
     },
     async (args) => text(await ctx.memories.recall(caller, args)),
@@ -39,19 +34,8 @@ export function mcpServerFor(ctx: Ctx, caller: Caller) {
     "remember",
     {
       title: "Remember",
-      description:
-        "Store a memory. Its audience is fixed to the people in the channel right now; content can't widen it. " +
-        "kind: episode (what happened), fact (a claim about the world, may supersede an older fact), intent (a commitment or reminder).",
-      inputSchema: {
-        content: z.string().min(1).max(20000),
-        kind: z.enum(WRITABLE_KINDS).optional(),
-        channel_id: z.string().uuid().optional(),
-        classification: z.enum(CLASSIFICATIONS).optional(),
-        source_type: z.enum(SOURCE_TYPES).optional().describe("Where this came from. web and other_agent land as candidates for review."),
-        source_refs: z.array(z.object({ resource_server: z.string(), resource_id: z.string() })).optional(),
-        valid_to: z.string().datetime().optional(),
-        supersedes: z.string().uuid().optional().describe("ID of a memory this one replaces."),
-      },
+      description: "Store a memory. Its audience is fixed to the people in the channel right now; content can't widen it.",
+      inputSchema: RememberInput.shape,
     },
     async (args) => text(await ctx.memories.remember(caller, args)),
   );
@@ -60,8 +44,8 @@ export function mcpServerFor(ctx: Ctx, caller: Caller) {
     "forget",
     {
       title: "Forget",
-      description: "Delete a memory you can see in this channel, and everything derived from it.",
-      inputSchema: { id: z.string().uuid(), channel_id: z.string().uuid().optional(), reason: z.string().max(500).optional() },
+      description: "Delete a memory you own and can see in this channel, and everything derived from it.",
+      inputSchema: ForgetInput.shape,
       annotations: { destructiveHint: true },
     },
     async (args) => text(await ctx.memories.forget(caller, args)),
@@ -75,10 +59,7 @@ export function mcpServerFor(ctx: Ctx, caller: Caller) {
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
-    async () => {
-      const all = (await ctx.accounts.listChannels(caller.tenantId)) as { member_ids: string[] }[];
-      return text({ default_channel_id: caller.defaultChannelId, channels: all.filter((c) => c.member_ids.includes(caller.personId)) });
-    },
+    async () => text({ default_channel_id: caller.defaultChannelId, channels: await ctx.accounts.channelsFor(caller) }),
   );
 
   return server;

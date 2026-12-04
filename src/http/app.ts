@@ -4,10 +4,12 @@ import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
+import { getConnInfo } from "@hono/node-server/conninfo";
 import { z, ZodError } from "zod";
 import type { Ctx } from "../context.js";
 import { BadRequest, CHANNEL_KINDS, Forbidden, LimitReached, NotFound, type Caller } from "../domain.js";
-import type { Person } from "../services/accounts.js";
+import { requireAdmin, type Person } from "../services/accounts.js";
+import { ForgetInput, Reason } from "../services/memory.js";
 import { verifyLedger } from "../services/ledger.js";
 import { VERSION } from "../version.js";
 import { handleMcp } from "./mcp.js";
@@ -26,11 +28,50 @@ const publicDir = join(dirname(fileURLToPath(import.meta.url)), "public");
 
 export function createApp(ctx: Ctx) {
   const app = new Hono<Env>();
-  const limiter = new RateLimiter({ capacity: 120, refillPerSecond: 4 });
-  const signupLimiter = new RateLimiter({ capacity: 5, refillPerSecond: 1 / 60 });
+  // Per caller once authenticated, per address before that (so junk tokens can't dodge it).
+  const callerLimiter = new RateLimiter({ capacity: 120, refillPerSecond: 4 });
+  const ipLimiter = new RateLimiter({ capacity: 300, refillPerSecond: 10 });
+  const accountLimiter = new RateLimiter({ capacity: 5, refillPerSecond: 1 / 60 });
 
-  app.use("*", secureHeaders());
+  /** The client's address: the socket peer, or the hop the configured proxies vouch for. */
+  const clientIp = (c: Context): string => {
+    if (ctx.config.trustProxy > 0) {
+      const hops = (c.req.header("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      const ip = hops[hops.length - ctx.config.trustProxy];
+      if (ip) return ip;
+    }
+    try {
+      return getConnInfo(c).remote.address ?? "unknown";
+    } catch {
+      return "unknown";
+    }
+  };
+
+  app.use(
+    "*",
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", "data:", "blob:"],
+        connectSrc: ["'self'"],
+        frameAncestors: ["'none'"],
+        formAction: ["'self'"],
+        baseUri: ["'none'"],
+      },
+    }),
+  );
   app.use("/v1/*", bodyLimit({ maxSize: 1024 * 1024 }));
+  app.use("/mcp", bodyLimit({ maxSize: 1024 * 1024 }));
+  app.use("/v1/*", async (c, next) => {
+    if (!ipLimiter.take(clientIp(c))) return c.json({ error: "rate_limited" }, 429);
+    await next();
+  });
+  app.use("/mcp", async (c, next) => {
+    if (!ipLimiter.take(clientIp(c))) return c.json({ error: "rate_limited" }, 429);
+    await next();
+  });
 
   app.onError((err, c) => {
     if (err instanceof NotFound) return c.json({ error: "not_found" }, 404);
@@ -49,7 +90,6 @@ export function createApp(ctx: Ctx) {
   const authAny = async (c: Context<Env>, next: () => Promise<void>) => {
     const token = bearer(c);
     if (!token) return c.json({ error: "unauthorized" }, 401, { "WWW-Authenticate": 'Bearer realm="remembrancer"' });
-    if (!limiter.take(token)) return c.json({ error: "rate_limited" }, 429);
     if (token.startsWith("rmb_agent_")) {
       const caller = await ctx.accounts.callerForAgentToken(token);
       if (!caller) return c.json({ error: "unauthorized" }, 401);
@@ -61,6 +101,7 @@ export function createApp(ctx: Ctx) {
       c.set("person", person);
       c.set("caller", ctx.accounts.callerForPerson(person));
     }
+    if (!callerLimiter.take(c.get("caller").grantId ?? c.get("caller").personId)) return c.json({ error: "rate_limited" }, 429);
     await next();
   };
   /** Management routes take a person's session only: agents can't change their own grants. */
@@ -68,7 +109,7 @@ export function createApp(ctx: Ctx) {
     const token = bearer(c);
     const person = token?.startsWith("rmb_session_") ? await ctx.accounts.personForSession(token) : null;
     if (!person) return c.json({ error: "unauthorized" }, 401);
-    if (!limiter.take(token!)) return c.json({ error: "rate_limited" }, 429);
+    if (!callerLimiter.take(person.id)) return c.json({ error: "rate_limited" }, 429);
     c.set("person", person);
     await next();
   };
@@ -91,15 +132,15 @@ export function createApp(ctx: Ctx) {
 
   // ---- accounts ----
   app.post("/v1/auth/signup", async (c) => {
-    const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-    if (!signupLimiter.take(ip)) return c.json({ error: "rate_limited" }, 429);
+    if (!accountLimiter.take(`signup:${clientIp(c)}`)) return c.json({ error: "rate_limited" }, 429);
     const body = z.object({ email: z.string().email(), password: z.string(), name: z.string().min(1).max(100) }).parse(await c.req.json());
     const out = await ctx.accounts.signup(body);
     return c.json({ token: out.sessionToken, person_id: out.personId, tenant_id: out.tenantId, private_channel_id: out.channelId }, 201);
   });
   app.post("/v1/auth/login", async (c) => {
     const body = z.object({ email: z.string(), password: z.string() }).parse(await c.req.json());
-    if (!signupLimiter.take(`login:${body.email.toLowerCase()}`)) return c.json({ error: "rate_limited" }, 429);
+    // Keyed by address and email, so a stranger can't lock the owner out by failing on purpose.
+    if (!accountLimiter.take(`login:${clientIp(c)}:${body.email.toLowerCase()}`)) return c.json({ error: "rate_limited" }, 429);
     return c.json({ token: await ctx.accounts.login(body.email, body.password) });
   });
   app.post("/v1/auth/logout", authPerson, async (c) => {
@@ -115,12 +156,7 @@ export function createApp(ctx: Ctx) {
     return c.json({ id: await ctx.accounts.createPrincipal(me(c), { kind: b.kind, displayName: b.display_name }) }, 201);
   });
 
-  app.get("/v1/channels", authAny, async (c) => {
-    const caller = c.get("caller");
-    const all = (await ctx.accounts.listChannels(caller.tenantId)) as { member_ids: string[] }[];
-    // Agents see only channels their person is in.
-    return c.json(c.get("person") ? all : all.filter((ch) => ch.member_ids.includes(caller.personId)));
-  });
+  app.get("/v1/channels", authAny, async (c) => c.json(await ctx.accounts.channelsFor(c.get("caller"))));
   app.post("/v1/channels", authPerson, async (c) => {
     const b = z
       .object({ name: z.string().min(1).max(100), kind: z.enum(CHANNEL_KINDS), member_ids: z.array(z.string().uuid()).default([]) })
@@ -164,24 +200,33 @@ export function createApp(ctx: Ctx) {
   });
 
   // ---- owner review ----
-  app.get("/v1/admin/memories", authPerson, async (c) =>
-    c.json(await ctx.memories.listForOwner(me(c).tenantId, {
-      status: c.req.query("status"), limit: Number(c.req.query("limit") ?? 50), offset: Number(c.req.query("offset") ?? 0),
-    })),
-  );
-  app.post("/v1/admin/memories/:id/promote", authPerson, async (c) => {
+  const Page = z.object({
+    limit: z.coerce.number().int().min(1).max(500).default(50),
+    offset: z.coerce.number().int().min(0).default(0),
+  });
+  const MemoryStatus = z.enum(["candidate", "active", "contested", "faded", "archived"]).optional();
+  const admin = async (c: Context<Env>, next: () => Promise<void>) => {
+    requireAdmin(me(c));
+    await next();
+  };
+  app.use("/v1/admin/*", authPerson, admin);
+  app.get("/v1/admin/memories", async (c) => {
+    const page = Page.parse(c.req.query());
+    return c.json(await ctx.memories.listForOwner(me(c).tenantId, { ...page, status: MemoryStatus.parse(c.req.query("status")) }));
+  });
+  app.post("/v1/admin/memories/:id/promote", async (c) => {
     await ctx.memories.promote(me(c).tenantId, me(c).id, idParam(c));
     return c.body(null, 204);
   });
-  app.delete("/v1/admin/memories/:id", authPerson, async (c) =>
-    c.json(await ctx.memories.deleteAsOwner(me(c).tenantId, me(c).id, idParam(c), c.req.query("reason"))),
+  app.delete("/v1/admin/memories/:id", async (c) =>
+    c.json(await ctx.memories.deleteAsOwner(me(c).tenantId, me(c).id, idParam(c), Reason.optional().parse(c.req.query("reason")))),
   );
-  app.get("/v1/admin/decisions", authPerson, async (c) => c.json(await ctx.memories.decisions(me(c).tenantId, Number(c.req.query("limit") ?? 50))));
-  app.get("/v1/admin/ledger/verify", authPerson, async (c) => {
+  app.get("/v1/admin/decisions", async (c) => c.json(await ctx.memories.decisions(me(c).tenantId, Page.parse(c.req.query()).limit)));
+  app.get("/v1/admin/ledger/verify", async (c) => {
     const broken = await verifyLedger(ctx.db, me(c).tenantId);
     return c.json({ intact: broken === null, first_broken_seq: broken });
   });
-  app.get("/v1/admin/export", authPerson, async (c) => {
+  app.get("/v1/admin/export", async (c) => {
     c.header("content-disposition", 'attachment; filename="remembrancer-export.json"');
     return c.json({ exported_at: new Date().toISOString(), version: VERSION, memories: await ctx.memories.exportAll(me(c).tenantId) });
   });
@@ -190,34 +235,33 @@ export function createApp(ctx: Ctx) {
   app.post("/v1/memories", authAny, async (c) => c.json(await ctx.memories.remember(c.get("caller"), await c.req.json()), 201));
   app.post("/v1/recall", authAny, async (c) => c.json(await ctx.memories.recall(c.get("caller"), await c.req.json())));
   app.delete("/v1/memories/:id", authAny, async (c) =>
-    c.json(await ctx.memories.forget(c.get("caller"), { id: idParam(c), channel_id: c.req.query("channel_id"), reason: c.req.query("reason") })),
+    c.json(await ctx.memories.forget(c.get("caller"), { id: idParam(c), ...ForgetInput.pick({ channel_id: true, reason: true }).parse(c.req.query()) })),
   );
 
   // ---- MCP ----
   app.all("/mcp", authAny, async (c) => handleMcp(ctx, c.get("caller"), c.req.raw));
 
   // ---- billing ----
+  app.use("/v1/billing/checkout", authPerson, admin);
+  app.use("/v1/billing/portal", authPerson, admin);
   app.get("/v1/billing", authPerson, async (c) => c.json(await ctx.billing.status(me(c).tenantId)));
-  app.post("/v1/billing/checkout", authPerson, async (c) => {
+  app.post("/v1/billing/checkout", async (c) => {
     const b = z.object({ plan: z.enum(["pro", "team"]) }).parse(await c.req.json());
     const [p] = await ctx.db.query<{ email: string | null }>("select email from principal where id = $1", [me(c).id]);
     return c.json(await ctx.billing.checkout(me(c).tenantId, p?.email ?? null, b.plan));
   });
-  app.post("/v1/billing/portal", authPerson, async (c) => c.json(await ctx.billing.portal(me(c).tenantId)));
+  app.post("/v1/billing/portal", async (c) => c.json(await ctx.billing.portal(me(c).tenantId)));
   app.post("/v1/billing/webhook", async (c) => {
     const sig = c.req.header("stripe-signature");
     if (!sig) return c.json({ error: "missing signature" }, 400);
-    try {
-      return c.json(await ctx.billing.webhook(await c.req.text(), sig));
-    } catch (err) {
-      if (err instanceof BadRequest) throw err;
-      return c.json({ error: "invalid signature" }, 400);
-    }
+    return c.json(await ctx.billing.webhook(await c.req.text(), sig));
   });
 
   // ---- dashboard ----
   const indexHtml = readFileSync(join(publicDir, "index.html"), "utf8");
+  const appJs = readFileSync(join(publicDir, "app.js"), "utf8");
   app.get("/", (c) => c.html(indexHtml));
+  app.get("/app.js", (c) => c.body(appJs, 200, { "content-type": "text/javascript; charset=utf-8" }));
 
   return app;
 }

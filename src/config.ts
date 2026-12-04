@@ -13,6 +13,8 @@ const Env = z.object({
    */
   SIGNUP: z.enum(["first_user", "open", "closed"]).optional(),
   PUBLIC_URL: z.string().url().optional(),
+  /** How many reverse proxies sit in front of Remembrancer. Their X-Forwarded-For entries are trusted. */
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   STRIPE_PRICE_PRO: z.string().optional(),
@@ -27,6 +29,7 @@ export type Config = {
   dataDir: string;
   signup: "first_user" | "open" | "closed";
   publicUrl: string;
+  trustProxy: number;
   stripe:
     | { secretKey: string; webhookSecret: string; prices: { pro?: string; team?: string } }
     | undefined;
@@ -49,6 +52,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataDir: e.DATA_DIR,
     signup: e.SIGNUP ?? (e.REMEMBRANCER_MODE === "hosted" ? "open" : "first_user"),
     publicUrl: e.PUBLIC_URL ?? `http://localhost:${e.PORT}`,
+    trustProxy: e.TRUST_PROXY,
     stripe,
   };
 }

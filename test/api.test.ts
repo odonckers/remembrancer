@@ -69,6 +69,8 @@ describe("self-hosted HTTP API", () => {
     expect((await call("POST", "/v1/recall", undefined, { query: "" })).status).toBe(401);
     expect((await call("POST", "/v1/recall", "rmb_agent_bogus", { query: "" })).status).toBe(401);
     expect((await call("POST", "/v1/memories", agentToken, { content: "" })).status).toBe(400);
+    expect((await call("GET", "/v1/admin/memories?limit=abc", session)).status).toBe(400);
+    expect((await call("GET", "/v1/admin/decisions?limit=-1", session)).status).toBe(400);
   });
 
   it("serves MCP tools to any MCP client", async () => {
@@ -120,6 +122,31 @@ describe("self-hosted HTTP API", () => {
   });
 });
 
+describe("rate limits behind a proxy", () => {
+  it("doesn't let a stranger lock the owner out, or dodge the sign-up limit with a fake header", async () => {
+    const c = await testContext({ SIGNUP: "open", TRUST_PROXY: "1" });
+    const a = createApp(c);
+    const req = (path: string, ip: string, body: unknown) =>
+      a.request(path, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify(body) });
+    try {
+      expect((await req("/v1/auth/signup", "10.0.0.1", { email: "o@example.com", password: "a long enough password", name: "O" })).status).toBe(201);
+      for (let i = 0; i < 6; i++) await req("/v1/auth/login", "10.0.0.66", { email: "o@example.com", password: "wrong" });
+      expect((await req("/v1/auth/login", "10.0.0.66", { email: "o@example.com", password: "wrong" })).status).toBe(429);
+      expect((await req("/v1/auth/login", "10.0.0.1", { email: "o@example.com", password: "a long enough password" })).status).toBe(200);
+
+      // The client-supplied first hop is ignored; only the hop the proxy added counts.
+      const statuses = [];
+      for (let i = 0; i < 7; i++) {
+        const r = await req("/v1/auth/signup", `1.2.3.${i}, 10.0.0.9`, { email: `s${i}@example.com`, password: "a long enough password", name: "S" });
+        statuses.push(r.status);
+      }
+      expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0);
+    } finally {
+      await c.db.close();
+    }
+  });
+});
+
 describe("hosted mode with Stripe", () => {
   const webhookSecret = "whsec_test_secret";
   beforeAll(async () => {
@@ -156,6 +183,17 @@ describe("hosted mode with Stripe", () => {
       id: "evt_2", object: "event", type: "customer.subscription.deleted",
       data: { object: { object: "subscription", id: "sub_1", status: "canceled", metadata: { plan: "pro", tenant_id: r.body.tenant_id } } },
     });
+    // An event for some other subscription must not touch this tenant's plan.
+    const stray = JSON.stringify({
+      id: "evt_3", object: "event", type: "customer.subscription.deleted",
+      data: { object: { object: "subscription", id: "sub_old", status: "canceled", metadata: { plan: "pro", tenant_id: r.body.tenant_id } } },
+    });
+    const sig3 = new Stripe("sk_test_x").webhooks.generateTestHeaderString({ payload: stray, secret: webhookSecret });
+    await call("POST", "/v1/billing/webhook", undefined, stray, { "stripe-signature": sig3 });
+    expect((await call("GET", "/v1/billing", r.body.token)).body.plan).toBe("pro");
+    // A second checkout is refused while a subscription is live.
+    expect((await call("POST", "/v1/billing/checkout", r.body.token, { plan: "pro" })).status).toBe(400);
+
     const sig2 = new Stripe("sk_test_x").webhooks.generateTestHeaderString({ payload: cancel, secret: webhookSecret });
     await call("POST", "/v1/billing/webhook", undefined, cancel, { "stripe-signature": sig2 });
     expect((await call("GET", "/v1/billing", r.body.token)).body.plan).toBe("free");
