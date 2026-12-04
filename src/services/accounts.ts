@@ -1,14 +1,15 @@
 import type { Db, Queryable } from "../db/index.js";
 import type { Config } from "../config.js";
 import {
-  BadRequest, Forbidden, GrantDetails, LimitReached, NotFound,
+  BadRequest, DIRECT_PERSON_DETAILS, Forbidden, GrantDetails, LimitReached, NotFound,
   type Caller, type ChannelKind,
 } from "../domain.js";
 import { hashPassword, newToken, sha256, verifyPassword } from "./crypto.js";
 import { appendEvent } from "./ledger.js";
-import { planFor } from "./plans.js";
+import { lockTenantPlan } from "./plans.js";
 
 const SESSION_DAYS = 30;
+const DUMMY_HASH = "scrypt$AAAAAAAAAAAAAAAAAAAAAA$" + "A".repeat(86);
 
 export type Person = { id: string; tenantId: string; role: "owner" | "admin" | "member"; displayName: string };
 
@@ -30,6 +31,11 @@ export class Accounts {
     const passwordHash = await hashPassword(input.password);
     const plan = this.config.mode === "self_hosted" ? "self_hosted" : "free";
     const out = await this.db.tx(async (q) => {
+      if (this.config.signup === "first_user") {
+        await q.query("select pg_advisory_xact_lock(hashtext('remembrancer:first_user'))");
+        const [n] = await q.query<{ n: number }>("select count(*)::int as n from tenant");
+        if ((n?.n ?? 0) > 0) throw new Forbidden("sign-up is closed on this server");
+      }
       const [taken] = await q.query("select 1 from principal where email = $1", [email]);
       if (taken) throw new BadRequest("an account with that email already exists");
       const [tenant] = await q.query<{ id: string }>(
@@ -53,7 +59,9 @@ export class Accounts {
       "select id, password_hash from principal where email = $1 and kind = 'person'",
       [emailRaw.trim().toLowerCase()],
     );
-    if (!p?.password_hash || !(await verifyPassword(password, p.password_hash))) {
+    // Hash even for unknown emails, so timing doesn't reveal which accounts exist.
+    const ok = await verifyPassword(password, p?.password_hash ?? DUMMY_HASH);
+    if (!p?.password_hash || !ok) {
       throw new Forbidden("wrong email or password");
     }
     return this.newSession(p.id);
@@ -98,6 +106,7 @@ export class Accounts {
       tenantId: g.tenant_id,
       personId: g.person_id,
       agentId: g.agent_id,
+      actorId: g.agent_id,
       grantId: g.id,
       details: GrantDetails.parse(g.details),
       defaultChannelId: g.default_channel_id,
@@ -110,15 +119,11 @@ export class Accounts {
       tenantId: p.tenantId,
       personId: p.id,
       agentId: null,
+      actorId: p.id,
       grantId: null,
-      details: GrantDetails.parse({ actions: ["recall", "remember", "forget"], kinds: ["episode","fact","belief","schema","skill","trait","adaptation","narrative","intent"], max_classification: "restricted" }),
+      details: DIRECT_PERSON_DETAILS,
       defaultChannelId: channelId,
     };
-  }
-
-  private async tenantPlan(q: Queryable, tenantId: string) {
-    const [t] = await q.query<{ plan: string }>("select plan from tenant where id = $1", [tenantId]);
-    return planFor(t?.plan ?? "free");
   }
 
   private async countPrincipals(q: Queryable, tenantId: string, kind: "person" | "agent") {
@@ -133,7 +138,7 @@ export class Accounts {
   async createPrincipal(actor: Person, input: { kind: "person" | "agent"; displayName: string }) {
     requireAdmin(actor);
     return this.db.tx(async (q) => {
-      const plan = await this.tenantPlan(q, actor.tenantId);
+      const plan = await lockTenantPlan(q, actor.tenantId);
       const limit = input.kind === "agent" ? plan.maxAgents : plan.maxPeople;
       if ((await this.countPrincipals(q, actor.tenantId, input.kind)) >= limit) {
         throw new LimitReached(`the ${plan.name} plan allows ${limit} ${input.kind}s`);
@@ -178,8 +183,7 @@ export class Accounts {
   async createChannel(actor: Person, input: { name: string; kind: ChannelKind; memberIds: string[] }) {
     requireAdmin(actor);
     const members = [...new Set([actor.id, ...input.memberIds])];
-    if (input.kind === "owner_only" && members.length !== 1) throw new BadRequest("an owner_only channel has one member");
-    if (input.kind === "direct" && members.length !== 2) throw new BadRequest("a direct channel has two members");
+    checkChannelSize(input.kind, members.length);
     return this.db.tx((q) => this.createChannelIn(q, actor.tenantId, input.name, input.kind, members));
   }
 
@@ -190,8 +194,9 @@ export class Accounts {
   async setChannelMembers(actor: Person, channelId: string, memberIds: string[]) {
     requireAdmin(actor);
     await this.db.tx(async (q) => {
-      const [c] = await q.query("select 1 from channel where id = $1 and tenant_id = $2", [channelId, actor.tenantId]);
+      const [c] = await q.query<{ kind: ChannelKind }>("select kind from channel where id = $1 and tenant_id = $2", [channelId, actor.tenantId]);
       if (!c) throw new NotFound();
+      checkChannelSize(c.kind, new Set(memberIds).size);
       await this.setMembersIn(q, actor.tenantId, channelId, memberIds);
       await appendEvent(q, {
         tenantId: actor.tenantId, actorId: actor.id, op: "channel_members_set",
@@ -200,13 +205,19 @@ export class Accounts {
     });
   }
 
-  async listChannels(tenantId: string) {
-    return this.db.query(
+  /**
+   * Channels a caller may list. People acting directly manage the whole account, so they see
+   * every channel; an agent sees only channels its person is in.
+   */
+  async channelsFor(caller: Caller) {
+    return this.db.query<{ id: string; name: string; kind: ChannelKind; created_at: string; member_ids: string[] }>(
       `select c.id, c.name, c.kind, c.created_at,
               coalesce(array_agg(m.principal_id) filter (where m.principal_id is not null), '{}') as member_ids
        from channel c left join channel_member m on m.channel_id = c.id
-       where c.tenant_id = $1 group by c.id order by c.created_at`,
-      [tenantId],
+       where c.tenant_id = $1
+         and ($2::uuid is null or exists (select 1 from channel_member x where x.channel_id = c.id and x.principal_id = $2))
+       group by c.id order by c.created_at`,
+      [caller.tenantId, caller.agentId ? caller.personId : null],
     );
   }
 
@@ -292,6 +303,11 @@ export class Accounts {
   }
 }
 
-function requireAdmin(p: Person) {
+function checkChannelSize(kind: ChannelKind, n: number) {
+  if (kind === "owner_only" && n !== 1) throw new BadRequest("an owner_only channel has one member");
+  if (kind === "direct" && n !== 2) throw new BadRequest("a direct channel has two members");
+}
+
+export function requireAdmin(p: Person) {
   if (p.role === "member") throw new Forbidden("only an owner or admin can do that");
 }

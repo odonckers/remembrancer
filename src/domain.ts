@@ -22,10 +22,14 @@ export type SourceType = (typeof SOURCE_TYPES)[number];
 
 export type TrustTier = "t0_operator" | "t1_verified_user" | "t2_user" | "t3_tool_or_doc" | "t4_untrusted";
 
-/** Trust tier comes from where content came from, never from what it says. */
-export function trustFor(source: SourceType): TrustTier {
+/**
+ * Trust tier comes from where content came from, never from what it says.
+ * A person stating something directly is verified; an agent reporting it is not.
+ */
+export function trustFor(source: SourceType, by: "person" | "agent"): TrustTier {
   switch (source) {
     case "user_stated":
+      return by === "person" ? "t1_verified_user" : "t2_user";
     case "observed":
       return "t2_user";
     case "tool_output":
@@ -57,6 +61,15 @@ export const GrantDetails = z.object({
 });
 export type GrantDetails = z.infer<typeof GrantDetails>;
 
+/** A person acting directly holds every right over memory they can see. */
+export const DIRECT_PERSON_DETAILS: GrantDetails = {
+  type: "remembrancer/memory",
+  actions: [...ACTIONS],
+  kinds: [...MEMORY_KINDS],
+  max_classification: "restricted",
+  channel_kinds: [...CHANNEL_KINDS],
+};
+
 export const SourceRef = z.object({
   resource_server: z.string().min(1).max(200),
   resource_id: z.string().min(1).max(500),
@@ -70,6 +83,8 @@ export type Caller = {
   personId: string;
   /** The agent making the call (token act). Null when a person calls directly. */
   agentId: string | null;
+  /** Who is acting: the agent, or the person when they call directly. Recorded in the ledger. */
+  actorId: string;
   grantId: string | null;
   details: GrantDetails;
   defaultChannelId: string | null;

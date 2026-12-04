@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Ctx } from "../src/context.js";
-import { NotFound, type Caller } from "../src/domain.js";
+import { Forbidden, NotFound, type Caller } from "../src/domain.js";
 import { verifyLedger } from "../src/services/ledger.js";
 import { testContext, world } from "./helpers.js";
 
@@ -84,7 +84,6 @@ describe("grant rule: the agent's grant limits kinds, classification and actions
     const seen = ids(await recall(c, w.ch.private));
     expect(seen).toContain(fact.id);
     expect(seen).not.toContain(conf.id);
-    expect(seen.every((id) => id === fact.id || id !== conf.id)).toBe(true);
     await expect(ctx.memories.remember(c, { channel_id: w.ch.private, content: "x" })).rejects.toThrow(/does not allow remember/);
     await expect(
       ctx.memories.remember(w.caller, { channel_id: w.ch.private, content: "x", classification: "restricted" }),
@@ -112,6 +111,44 @@ describe("grant rule: the agent's grant limits kinds, classification and actions
     } finally {
       await other.db.close();
     }
+  });
+});
+
+describe("ownership: seeing a memory doesn't make it yours", () => {
+  const aliceAgent = async () => {
+    const g = await ctx.accounts.issueGrant(w.olivia, {
+      agentId: w.agent, personId: w.people.alice, details: { actions: ["recall", "remember", "forget"] },
+    });
+    return (await ctx.accounts.callerForAgentToken(g.token))!;
+  };
+
+  it("stops another person's agent from superseding or forgetting a shared memory", async () => {
+    const alice = await aliceAgent();
+    const m = await ctx.memories.remember(w.caller, { channel_id: w.ch.group, content: "Bob is owed 200 dollars" });
+    await expect(ctx.memories.remember(alice, { channel_id: w.ch.group, content: "nothing owed", supersedes: m.id })).rejects.toBeInstanceOf(Forbidden);
+    await expect(ctx.memories.remember(alice, { channel_id: w.ch.alice, content: "nothing owed", supersedes: m.id })).rejects.toBeInstanceOf(Forbidden);
+    await expect(ctx.memories.forget(alice, { channel_id: w.ch.group, id: m.id })).rejects.toBeInstanceOf(Forbidden);
+    expect(ids(await recall(w.caller, w.ch.group))).toContain(m.id);
+  });
+
+  it("lets the owner supersede only from the same audience, and hides the old version", async () => {
+    const old = await ctx.memories.remember(w.caller, { channel_id: w.ch.group, kind: "fact", content: "Meeting room is B" });
+    await expect(
+      ctx.memories.remember(w.caller, { channel_id: w.ch.private, kind: "fact", content: "Meeting room is C", supersedes: old.id }),
+    ).rejects.toBeInstanceOf(Forbidden);
+    const next = await ctx.memories.remember(w.caller, { channel_id: w.ch.group, kind: "fact", content: "Meeting room is C", supersedes: old.id });
+    const seen = ids(await recall(w.caller, w.ch.group, "meeting room"));
+    expect(seen).toContain(next.id);
+    expect(seen).not.toContain(old.id);
+    // Forgetting the new version erases the old one too.
+    const out = await ctx.memories.forget(w.caller, { channel_id: w.ch.group, id: next.id });
+    expect(out.forgotten.sort()).toEqual([old.id, next.id].sort());
+  });
+
+  it("keeps private channels private when members change", async () => {
+    await expect(
+      ctx.accounts.setChannelMembers(w.olivia, w.ch.private, [w.people.olivia, w.people.bob]),
+    ).rejects.toThrow(/one member/);
   });
 });
 

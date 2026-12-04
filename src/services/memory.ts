@@ -2,20 +2,28 @@ import { z } from "zod";
 import type { Db, Queryable } from "../db/index.js";
 import {
   BadRequest, CLASSIFICATIONS, Forbidden, LimitReached, NotFound, SourceRef, SOURCE_TYPES, WRITABLE_KINDS,
-  classificationRank, landsAsCandidate, trustFor, type Action, type Caller, type ChannelKind,
+  classificationRank, landsAsCandidate, trustFor, type Action, type Caller, type ChannelKind, type MemoryKind,
 } from "../domain.js";
 import { canonicalJson, sha256 } from "./crypto.js";
 import { appendEvent } from "./ledger.js";
-import { planFor } from "./plans.js";
+import { lockTenantPlan } from "./plans.js";
 
 export const POLICY_VERSION = "2026-12-04.audience-sources-grant.v1";
 
+/** Free-text reasons end up in the ledger: bounded, with control characters removed. */
+export const Reason = z.string().max(500).transform((s) => s.replace(/[\u0000-\u001f\u007f]/g, " "));
+
+const ChannelId = z.string().uuid().optional().describe("Channel to work in. Defaults to the grant's default channel.");
+
+// These schemas are the one input contract for REST and MCP alike.
 export const RememberInput = z.object({
   content: z.string().min(1).max(20_000),
-  kind: z.enum(WRITABLE_KINDS).default("episode"),
-  channel_id: z.string().uuid().optional(),
+  kind: z.enum(WRITABLE_KINDS).default("episode")
+    .describe("episode: what happened. fact: a claim about the world (may supersede an older fact). intent: a commitment or reminder."),
+  channel_id: ChannelId,
   classification: z.enum(CLASSIFICATIONS).optional(),
-  source_type: z.enum(SOURCE_TYPES).default("user_stated"),
+  source_type: z.enum(SOURCE_TYPES).default("user_stated")
+    .describe("Where this came from. web and other_agent land as candidates for the owner to review."),
   source_refs: z.array(SourceRef).max(50).default([]),
   subject_ids: z.array(z.string().uuid()).max(50).default([]),
   sensitive_tags: z.array(z.string().max(50)).max(20).default([]),
@@ -23,17 +31,24 @@ export const RememberInput = z.object({
   valid_to: z.string().datetime().optional(),
   payload: z.record(z.string(), z.unknown()).default({}),
   confidence: z.number().min(0).max(1).optional(),
-  supersedes: z.string().uuid().optional(),
+  supersedes: z.string().uuid().optional().describe("ID of a memory you own, from this channel, that this one replaces."),
 });
 export type RememberInput = z.input<typeof RememberInput>;
 
 export const RecallInput = z.object({
-  query: z.string().max(1_000).default(""),
-  channel_id: z.string().uuid().optional(),
+  query: z.string().max(1_000).default("").describe("Words to search for. Empty returns the most recent memories."),
+  channel_id: ChannelId,
   kinds: z.array(z.enum(WRITABLE_KINDS)).optional(),
   limit: z.number().int().min(1).max(100).default(10),
 });
 export type RecallInput = z.input<typeof RecallInput>;
+
+export const ForgetInput = z.object({
+  id: z.string().uuid(),
+  channel_id: ChannelId,
+  reason: Reason.optional(),
+});
+export type ForgetInput = z.input<typeof ForgetInput>;
 
 export type RecalledMemory = {
   id: string;
@@ -82,19 +97,23 @@ export class Memories {
   private async audienceFor(q: Queryable, tenantId: string, kind: ChannelKind, memberIds: string[]) {
     const sorted = [...new Set(memberIds)].sort();
     const memberHash = kind === "public" ? "public" : sha256(sorted.join(","));
+    // Insert-or-skip, so two first writes to the same group can't collide.
+    const [created] = await q.query<{ id: string }>(
+      `insert into audience (tenant_id, kind, member_hash) values ($1, $2, $3)
+       on conflict (tenant_id, kind, member_hash) do nothing returning id`,
+      [tenantId, kind, memberHash],
+    );
+    if (created) {
+      for (const pid of sorted) {
+        await q.query("insert into audience_member (audience_id, principal_id) values ($1, $2)", [created.id, pid]);
+      }
+      return created.id;
+    }
     const [existing] = await q.query<{ id: string }>(
       "select id from audience where tenant_id = $1 and kind = $2 and member_hash = $3",
       [tenantId, kind, memberHash],
     );
-    if (existing) return existing.id;
-    const [a] = await q.query<{ id: string }>(
-      "insert into audience (tenant_id, kind, member_hash) values ($1, $2, $3) returning id",
-      [tenantId, kind, memberHash],
-    );
-    for (const pid of sorted) {
-      await q.query("insert into audience_member (audience_id, principal_id) values ($1, $2)", [a!.id, pid]);
-    }
-    return a!.id;
+    return existing!.id;
   }
 
   async remember(caller: Caller, raw: RememberInput) {
@@ -105,7 +124,7 @@ export class Memories {
     if (classificationRank(classification) > classificationRank(caller.details.max_classification)) {
       throw new Forbidden(`this grant allows at most ${caller.details.max_classification}`);
     }
-    const trust = caller.agentId === null && input.source_type === "user_stated" ? "t1_verified_user" : trustFor(input.source_type);
+    const trust = trustFor(input.source_type, caller.agentId === null ? "person" : "agent");
     const status = landsAsCandidate(trust) ? "candidate" : "active";
 
     return this.db.tx(async (q) => {
@@ -113,12 +132,11 @@ export class Memories {
       if (channel.kind === "public" && classification !== "public") {
         throw new BadRequest("memories recorded in a public channel must be classified public");
       }
-      const [t] = await q.query<{ plan: string; n: number }>(
-        `select t.plan, (select count(*)::int from memory_record m where m.tenant_id = t.id and m.status <> 'tombstoned') as n
-         from tenant t where t.id = $1`,
+      const plan = await lockTenantPlan(q, caller.tenantId);
+      const [t] = await q.query<{ n: number }>(
+        "select count(*)::int as n from memory_record where tenant_id = $1 and status <> 'tombstoned'",
         [caller.tenantId],
       );
-      const plan = planFor(t!.plan);
       if (t!.n >= plan.maxMemories) throw new LimitReached(`the ${plan.name} plan holds ${plan.maxMemories} memories`);
 
       if (input.subject_ids.length) {
@@ -129,10 +147,15 @@ export class Memories {
       // The audience is everyone present in the channel right now, bound by the server.
       const audienceId = await this.audienceFor(q, caller.tenantId, channel.kind, channel.memberIds);
 
+      // Superseding replaces a memory for everyone who could see it, so only its owner may,
+      // and only with the same audience: a replacement can never narrow or widen who sees it.
       let supersedes: string | null = null;
       if (input.supersedes) {
         const visible = await this.admitted(q, caller, channel, { ids: [input.supersedes], limit: 1, query: "" });
         if (!visible.length) throw new NotFound();
+        await this.requireOwner(q, caller, input.supersedes);
+        const [old] = await q.query<{ audience_id: string }>("select audience_id from memory_record where id = $1", [input.supersedes]);
+        if (old!.audience_id !== audienceId) throw new Forbidden("supersede a memory from the channel it was recorded in");
         supersedes = input.supersedes;
       }
 
@@ -144,7 +167,7 @@ export class Memories {
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::uuid[], $16, $17, $18::text[], $19, $20)
          returning id, recorded_at`,
         [
-          caller.tenantId, caller.personId, caller.agentId, caller.agentId ?? caller.personId,
+          caller.tenantId, caller.personId, caller.agentId, caller.actorId,
           input.kind, status, input.content, JSON.stringify(input.payload),
           input.valid_from ?? null, input.valid_to ?? null, input.source_type, trust, sha256(input.content),
           audienceId, input.subject_ids, JSON.stringify(input.source_refs), classification, input.sensitive_tags,
@@ -157,13 +180,13 @@ export class Memories {
            where id = $2`,
           [m!.id, supersedes],
         );
-        await appendEvent(q, { tenantId: caller.tenantId, actorId: caller.agentId ?? caller.personId, op: "supersede", recordId: supersedes, detail: { by: m!.id } });
+        await appendEvent(q, { tenantId: caller.tenantId, actorId: caller.actorId, op: "supersede", recordId: supersedes, detail: { by: m!.id } });
       }
       await appendEvent(q, {
-        tenantId: caller.tenantId, actorId: caller.agentId ?? caller.personId, op: "remember", recordId: m!.id,
+        tenantId: caller.tenantId, actorId: caller.actorId, op: "remember", recordId: m!.id,
         detail: {
           grant_id: caller.grantId, person_id: caller.personId, kind: input.kind, status, audience_id: audienceId,
-          channel_id: channel.id, classification, content_hash: sha256(input.content),
+          channel_id: channel.id, classification,
         },
       });
       return { id: m!.id, status, kind: input.kind, classification, audience_id: audienceId, recorded_at: m!.recorded_at };
@@ -180,9 +203,10 @@ export class Memories {
     q: Queryable,
     caller: Caller,
     channel: Channel,
-    opts: { query: string; kinds?: readonly string[]; limit: number; ids?: string[] },
+    opts: { query: string; kinds?: readonly MemoryKind[]; limit: number; ids?: string[] },
   ): Promise<RecalledMemory[]> {
-    const kinds = (opts.kinds ?? caller.details.kinds).filter((k) => caller.details.kinds.includes(k as never));
+    const allowed: readonly MemoryKind[] = caller.details.kinds;
+    const kinds = (opts.kinds ?? allowed).filter((k) => allowed.includes(k));
     const publicOnly = channel.kind === "public";
     const maxRank = publicOnly ? 0 : classificationRank(caller.details.max_classification);
     return q.query<RecalledMemory>(
@@ -238,7 +262,7 @@ export class Memories {
       await q.query(
         `insert into access_decision (tenant_id, grant_id, subject_id, actor_id, channel_id, viewer_ids, query, admitted_ids, policy_version, context_hash)
          values ($1, $2, $3, $4, $5, $6::uuid[], $7, $8::uuid[], $9, $10)`,
-        [caller.tenantId, caller.grantId, caller.personId, caller.agentId ?? caller.personId, channel.id, channel.memberIds, input.query, ids, POLICY_VERSION, contextHash],
+        [caller.tenantId, caller.grantId, caller.personId, caller.actorId, channel.id, channel.memberIds, input.query, ids, POLICY_VERSION, contextHash],
       );
       return { items, context_hash: contextHash, policy_version: POLICY_VERSION };
     });
@@ -248,16 +272,24 @@ export class Memories {
    * Tombstones a memory the caller can see in this channel, then everything derived from it.
    * Missing and forbidden both answer "not found".
    */
-  async forget(caller: Caller, input: { id: string; channel_id?: string; reason?: string }) {
+  async forget(caller: Caller, raw: ForgetInput) {
     this.requireAction(caller, "forget");
-    const uuid = z.string().uuid();
-    if (!uuid.safeParse(input.id).success || (input.channel_id && !uuid.safeParse(input.channel_id).success)) throw new NotFound();
+    const parsed = ForgetInput.safeParse(raw);
+    if (!parsed.success) throw new NotFound();
+    const input = parsed.data;
     return this.db.tx(async (q) => {
       const channel = await this.channelFor(q, caller, input.channel_id);
       const [hit] = await this.admitted(q, caller, channel, { query: "", ids: [input.id], limit: 1 });
       if (!hit) throw new NotFound();
-      return this.tombstone(q, caller.tenantId, caller.agentId ?? caller.personId, input.id, input.reason);
+      await this.requireOwner(q, caller, input.id);
+      return this.tombstone(q, caller.tenantId, caller.actorId, input.id, input.reason);
     });
+  }
+
+  /** Seeing a memory doesn't make it yours. Changing or deleting it does need that. */
+  private async requireOwner(q: Queryable, caller: Caller, id: string) {
+    const [m] = await q.query<{ owner_id: string }>("select owner_id from memory_record where id = $1", [id]);
+    if (m?.owner_id !== caller.personId) throw new Forbidden("only the memory's owner can change or forget it");
   }
 
   private async tombstone(q: Queryable, tenantId: string, actorId: string, id: string, reason?: string) {
@@ -265,13 +297,16 @@ export class Memories {
     let frontier = [id];
     while (frontier.length) {
       const rows = await q.query<{ id: string }>(
-        `update memory_record set status = 'tombstoned', content_text = '', payload = '{}'
+        // Erase the content and everything that describes it. Follow lineage both ways:
+        // memories derived from it, and older versions it superseded.
+        `update memory_record set status = 'tombstoned', content_text = '', payload = '{}', content_hash = '',
+                source_refs = '[]', subject_ids = '{}', sensitive_tags = '{}', label = '{}'
          where tenant_id = $1 and status <> 'tombstoned'
-           and (id = any($2::uuid[]) or derived_from && $2::uuid[])
+           and (id = any($2::uuid[]) or derived_from && $2::uuid[] or superseded_by = any($2::uuid[]))
          returning id`,
         [tenantId, frontier],
       );
-      frontier = rows.map((r) => r.id).filter((r) => !removed.includes(r));
+      frontier = rows.map((r) => r.id);
       for (const r of frontier) {
         removed.push(r);
         await appendEvent(q, { tenantId, actorId, op: r === id ? "forget" : "cascade_forget", recordId: r, detail: { reason: reason ?? null, root: id } });
@@ -290,7 +325,7 @@ export class Memories {
        from memory_record m join audience a on a.id = m.audience_id
        where m.tenant_id = $1 and ($2::text is null or m.status = $2) and m.status <> 'tombstoned'
        order by m.recorded_at desc limit $3 offset $4`,
-      [tenantId, opts.status ?? null, Math.min(opts.limit ?? 50, 500), opts.offset ?? 0],
+      [tenantId, opts.status ?? null, opts.limit ?? 50, opts.offset ?? 0],
     );
   }
 
@@ -317,15 +352,19 @@ export class Memories {
 
   async decisions(tenantId: string, limit = 50) {
     return this.db.query(
-      "select * from access_decision where tenant_id = $1 order by at desc limit $2",
-      [tenantId, Math.min(limit, 500)],
+      `select id, at, grant_id, subject_id, actor_id, channel_id, viewer_ids, query, admitted_ids, policy_version, context_hash
+       from access_decision where tenant_id = $1 order by at desc limit $2`,
+      [tenantId, limit],
     );
   }
 
   /** Full export of an account's live memories, for portability. No lock-in. */
   async exportAll(tenantId: string) {
     return this.db.query(
-      `select m.*, (select array_agg(am.principal_id) from audience_member am where am.audience_id = m.audience_id) as audience_member_ids
+      `select m.id, m.kind, m.status, m.content_text as content, m.payload, m.owner_id, m.agent_id, m.writer_id,
+              m.valid_from, m.valid_to, m.recorded_at, m.superseded_by, m.source_type, m.source_trust,
+              m.subject_ids, m.source_refs, m.classification, m.sensitive_tags, m.confidence, m.derived_from,
+              (select array_agg(am.principal_id) from audience_member am where am.audience_id = m.audience_id) as audience_member_ids
        from memory_record m where tenant_id = $1 and status <> 'tombstoned' order by recorded_at`,
       [tenantId],
     );
