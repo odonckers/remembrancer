@@ -8,7 +8,9 @@ Remembrancer ships as one Docker image, `ghcr.io/odonckers/remembrancer`, for `a
 docker compose up -d   # uses docker-compose.yml
 ```
 
-Data lives in `./data`. This uses PGlite, a full Postgres compiled to WebAssembly, running inside the container. It suits one household or a small team.
+Data lives in `./data`.
+
+Whoever signs up first owns the server. Until you have, keep it off your network by publishing the port on localhost only (`"127.0.0.1:8080:8080"` in the compose file), then widen it. This uses PGlite, a full Postgres compiled to WebAssembly, running inside the container. It suits one household or a small team.
 
 ## With Postgres
 
@@ -30,6 +32,7 @@ Any Postgres 15 or newer works. Set `DATABASE_URL` to point at it. Migrations ru
 | `DATA_DIR` | `/data` in Docker | Where the embedded database lives. |
 | `SIGNUP` | `first_user` | `first_user`: only the first account may sign up. `open`: anyone. `closed`: no one. |
 | `PUBLIC_URL` | `http://localhost:PORT` | The address people use to reach it. Used in links. |
+| `TRUST_PROXY` | `0` | How many reverse proxies sit in front. Set to `1` behind one proxy so rate limits see real client addresses. |
 | `PUID` / `PGID` | `1000` | The user and group that own files in `DATA_DIR`. Match your NAS user. |
 | `REMEMBRANCER_MODE` | `self_hosted` | Leave as is. `hosted` turns on plans and billing. |
 
