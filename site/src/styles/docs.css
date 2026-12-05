@@ -2,19 +2,107 @@
 :root,
 :root[data-theme="light"] {
   --sl-color-white: var(--ink);
-  --sl-color-gray-1: color-mix(in oklab, var(--ink) 88%, var(--paper));
-  --sl-color-gray-2: color-mix(in oklab, var(--ink) 74%, var(--paper));
+  --sl-color-gray-1: color-mix(in oklab, var(--ink) 88%, var(--ground));
+  --sl-color-gray-2: color-mix(in oklab, var(--ink) 74%, var(--ground));
   --sl-color-gray-3: var(--muted);
-  --sl-color-gray-4: color-mix(in oklab, var(--muted) 60%, var(--paper));
+  --sl-color-gray-4: color-mix(in oklab, var(--muted) 60%, var(--ground));
   --sl-color-gray-5: var(--line);
   --sl-color-gray-6: var(--raised);
-  --sl-color-gray-7: color-mix(in oklab, var(--raised) 50%, var(--paper));
-  --sl-color-black: var(--paper);
+  --sl-color-gray-7: color-mix(in oklab, var(--raised) 50%, var(--ground));
+  --sl-color-black: var(--ground);
   --sl-color-accent-low: var(--accent-low);
   --sl-color-accent: var(--accent);
   --sl-color-accent-high: var(--accent-high);
-  --sl-color-text-accent: var(--accent);
-  --sl-font: var(--font-serif);
+  --sl-color-text-accent: var(--accent-high);
+  --sl-color-bg-nav: color-mix(in oklab, var(--ground) 58%, transparent);
+  --sl-color-bg-sidebar: color-mix(in oklab, var(--ground) 40%, transparent);
+  --sl-color-bg-inline-code: var(--accent-low);
+  --sl-font: var(--font-body);
   --sl-font-system-mono: var(--font-mono);
+  --sl-text-h1: 3.25rem;
+  --sl-text-h2: 2.25rem;
+  --sl-text-h3: 1.6rem;
+}
+:root[data-theme="light"] { --sl-color-text-accent: var(--accent); }
+
+body {
+  background:
+    radial-gradient(60rem 40rem at 100% -10%, color-mix(in oklab, var(--accent) 14%, transparent), transparent 70%),
+    var(--ground);
+  background-attachment: fixed;
 }
 ::selection { background: var(--accent-low); color: var(--ink); }
+
+/* The figure sits behind the page, to the right, too faint to compete with the text. */
+.docs-mind {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  view-transition-name: mind;
+  --mind-anchor: 0.9;
+  --mind-height: 0.85;
+  --mind-intensity: 0.3;
+}
+@media (max-width: 72rem) {
+  .docs-mind { --mind-intensity: 0.16; }
+}
+
+/* Glass for the frame around the docs: the header and the sidebar let the figure show through. */
+.header,
+.sidebar-pane {
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+.header { view-transition-name: sl-header; border-bottom-color: var(--glass-edge); }
+.sidebar-pane { view-transition-name: sl-sidebar; border-inline-end-color: var(--glass-edge); }
+
+.site-title { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; color: var(--ink); }
+h1#_top,
+.sl-markdown-content :is(h1, h2, h3, h4) {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1;
+}
+h1#_top { letter-spacing: -0.005em; }
+
+.sl-markdown-content code:not(:where(.not-content *)) { color: var(--accent-high); border-radius: 6px; }
+
+/* Code frames and tables as glass panels. */
+.expressive-code .frame,
+.sl-markdown-content pre {
+  border-radius: 14px;
+}
+.expressive-code {
+  --ec-frm-edBg: var(--glass);
+  --ec-brdCol: var(--glass-edge);
+}
+.expressive-code .frame {
+  position: relative;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px 0 var(--glass-sheen);
+}
+.sl-markdown-content table {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-radius: 14px;
+  overflow: clip;
+}
+
+/* The current sidebar entry glows instead of sitting in a solid block. */
+.sidebar-content a[aria-current="page"] {
+  background: var(--accent-low);
+  color: var(--accent-high);
+  box-shadow: inset 2px 0 0 var(--accent), 0 0 24px color-mix(in oklab, var(--accent) 25%, transparent);
+}
+
+/* No drawn terminal window: a shell block is a glass panel like any other. */
+.expressive-code .frame.is-terminal:not(.has-title) .header { display: none; }
+.expressive-code .frame.is-terminal:not(.has-title) pre { border-top: 1px solid var(--ec-brdCol); border-radius: 14px; }
+@media (max-width: 40rem) {
+  .expressive-code pre { mask-image: linear-gradient(to right, var(--ink) calc(100% - 2rem), transparent); }
+}

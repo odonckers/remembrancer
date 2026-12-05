@@ -1,73 +1,118 @@
-/* Hallmark · v2.0.0 · theme: custom (the dashboard's paper, ink and rust, kept for one product voice) · genre: modern-minimal · job: try it (run it yourself) · hero: split, copy left, the rule to try on the right · nav: a wordmark and two links, no button · footer: one line, wordmark and links · signature: the recall rule, toggled between two rooms, no script · sections: hero, rule, run, connect, open, footer */
-/* Hallmark · pre-emit critique: P5 H4 E4 S5 R5 V4 · weakest: H, four bands share one label-left layout; the rule band breaks it with the rule set at display size */
+/* Hallmark · v2.0.0 · theme: custom · idea: "a mind drawn in characters, where each memory is a light that turns on only for the right room" · vibe: "violet night, electric pathways, glass over thought" · paper: dark violet oklch(14% 0.035 292) · accent: electric violet 302 with a spark at 325 (Owen asked for purple) · faces: Darker Grotesque display, Atkinson Hyperlegible Next body, Commit Mono figure and code (the last two from Owen's portfolio) · posture: accent as light, under 8% of the viewport · axes: dark/grotesk-light/chromatic-violet · genre: atmospheric · job: try it (run it yourself) · hero: full-bleed ASCII figure, copy on the left, the rule to try on glass over the figure's chest · nav: sticky glass bar, wordmark and three links · footer: one line · signature: the memory node in the figure's brain goes dark when the demo moves to a room where someone wasn't there · sections: hero, rule, run, connect, open, footer */
+/* Hallmark · pre-emit critique: P5 H4 E4 S5 R4 V5 · weakest: H, the four bands below the hero keep one label-left layout; the rule band breaks it with display-size type and glass tiles */
 /* Hallmark · waive 26b · no disabled or aria-disabled control on the page · the only controls are two always-on radios and links */
+/* Hallmark · waive 29 · one element, the primary button · the glow is the electric light Owen asked for, not depth */
+/* Hallmark · finish-review: subagent · 6 findings · 5 resolved 1 partial (the bands below the hero keep one layout; one band now changes surface and the check tiles light like pathway nodes) */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { overflow-x: clip; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 5rem; }
 body {
   margin: 0;
-  background: var(--paper);
   color: var(--ink);
-  font: 1.0625rem/1.6 var(--font-serif);
+  font: 1.125rem/1.6 var(--font-body);
+  background:
+    radial-gradient(70rem 45rem at 85% -8%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 70%),
+    radial-gradient(50rem 40rem at -10% 75%, color-mix(in oklab, var(--spark) 7%, transparent), transparent 70%),
+    var(--ground);
   caret-color: var(--accent);
-  scrollbar-color: var(--line) var(--paper);
+  scrollbar-color: var(--line) var(--ground);
 }
 ::selection { background: var(--accent-low); color: var(--ink); }
 
-.wrap { width: min(100% - 2.5rem, 72rem); margin-inline: auto; }
+.wrap { width: min(100% - 2.5rem, 76rem); margin-inline: auto; }
 
-a { color: var(--accent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
-a:hover { text-decoration-thickness: 2px; }
-a:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+a { color: var(--accent-high); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { color: var(--ink); text-decoration-thickness: 2px; }
+a:focus-visible, .button:focus-visible { outline: 2px solid var(--spark); outline-offset: 3px; border-radius: 4px; }
 
-h1, h2 { font-weight: 600; letter-spacing: -0.01em; overflow-wrap: break-word; min-width: 0; text-wrap: balance; margin: 0; }
+h1, h2 { font-family: var(--font-display); font-weight: 700; overflow-wrap: break-word; min-width: 0; text-wrap: balance; margin: 0; }
 p { text-wrap: pretty; }
 code, pre { font-family: var(--font-mono); font-size: 0.875rem; }
-:not(pre) > code { white-space: nowrap; background: var(--raised); border: 1px solid var(--line); border-radius: 4px; padding: 0 0.3em; }
+:not(pre) > code { white-space: nowrap; background: var(--accent-low); border-radius: 6px; padding: 0.05em 0.35em; color: var(--accent-high); }
 
-.nav { display: flex; align-items: center; justify-content: space-between; padding-block: 1.25rem; }
-.nav nav { display: flex; gap: 1.5rem; font-family: var(--font-sans); font-size: 0.9375rem; }
-.nav nav a { color: var(--ink); text-decoration: none; }
-.nav nav a:hover { color: var(--accent); }
-.wordmark { font-weight: 600; font-size: 1.125rem; color: var(--ink); text-decoration: none; }
+.skip { position: absolute; left: 1rem; top: 0.75rem; z-index: 20; padding: 0.5rem 0.9rem; border-radius: 10px; background: var(--accent); color: var(--on-accent); transform: translateY(-200%); }
+.skip:focus-visible { transform: none; }
 
-.hero {
+.glass {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid var(--glass-edge);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 var(--glass-sheen);
+}
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: -50%;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(112deg, transparent 40%, var(--glass-sheen) 49%, transparent 51%, var(--glass-sheen) 54%, transparent 62%);
+  opacity: 0.7;
+  transform: translate(var(--sheen-x, -8%), var(--sheen-y, 0%));
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.nav {
+  position: sticky; top: 0; z-index: 10;
+  background: color-mix(in oklab, var(--ground) 55%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  border-bottom: 1px solid var(--glass-edge);
+}
+.nav-row { display: flex; align-items: center; justify-content: space-between; min-height: 4rem; }
+.nav nav { display: flex; gap: 1.75rem; font-size: 1rem; }
+.nav nav a { color: var(--muted); text-decoration: none; }
+.nav nav a:hover { color: var(--ink); }
+.wordmark { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; letter-spacing: 0.01em; color: var(--ink); text-decoration: none; }
+
+.hero { position: relative; min-height: calc(100dvh - 4rem); display: grid; align-items: stretch; }
+.mind {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0;
+  --mind-anchor: 0.6; --mind-height: 0.9; --mind-intensity: 1;
+}
+.hero-grid {
+  position: relative; z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: 4rem;
-  align-items: center;
-  padding-block: 4.5rem 5.5rem;
-  border-bottom: 1px solid var(--line);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 23rem);
+  min-height: calc(100dvh - 4rem);
+  gap: 2.5rem 3rem;
+  padding-block: clamp(3rem, 9vh, 7rem) 3rem;
 }
-.hero h1 { font-size: clamp(2.5rem, 5.4vw, 4.25rem); line-height: 1.02; }
-.lede { font-size: 1.3125rem; color: var(--muted); margin: 1.25rem 0 2rem; max-width: 28ch; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem; font-family: var(--font-sans); }
+.hero-copy { grid-column: 1; align-self: center; }
+.hero h1 { font-size: clamp(3.75rem, 7.4vw, 7rem); line-height: 0.84; letter-spacing: -0.005em; max-width: 9ch; }
+.lede { font-size: 1.375rem; color: var(--muted); margin: 1.5rem 0 2.25rem; max-width: 30ch; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1.75rem; }
 .button {
-  display: inline-flex; align-items: center; min-height: 2.875rem; padding: 0 1.25rem;
-  background: var(--ink); color: var(--paper); border-radius: 6px; text-decoration: none; font-weight: 600;
-  transition: opacity 0.12s ease-out, transform 0.06s ease-out;
+  display: inline-flex; align-items: center; min-height: 3rem; padding: 0 1.4rem;
+  background: var(--accent); color: var(--on-accent); border-radius: 12px; text-decoration: none; font-weight: 700;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 60%, transparent), 0 0 28px color-mix(in oklab, var(--accent) 45%, transparent);
+  transition: transform 0.15s ease-out, opacity 0.15s ease-out;
 }
-.button:hover { opacity: 0.88; }
-.button:active { transform: translateY(1px); }
+.button:hover { color: var(--on-accent); transform: translateY(-1px); }
+.button:active { transform: translateY(1px); opacity: 0.9; }
 .quiet { color: var(--ink); }
 
-.demo { margin: 0; padding: 1.75rem; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; }
-.demo figcaption { font-family: var(--font-sans); font-size: 0.875rem; color: var(--muted); margin-bottom: 1rem; }
+.demo { grid-column: 2; grid-row: 1; align-self: end; margin: 0; padding: 1.5rem; }
+.demo figcaption { font-size: 0.9375rem; color: var(--muted); margin-bottom: 1rem; }
 .memory { margin: 0 0 1.5rem; }
-.memory p { margin: 0; font-size: 1.5rem; line-height: 1.3; }
-.memory footer { margin-top: 0.5rem; font-family: var(--font-sans); font-size: 0.875rem; color: var(--muted); }
-.rooms { border: 0; padding: 0; margin: 0 0 1.25rem; display: flex; flex-wrap: wrap; gap: 0.5rem; font-family: var(--font-sans); font-size: 0.9375rem; }
-.rooms legend { padding: 0; margin-bottom: 0.5rem; font-size: 0.875rem; color: var(--muted); }
-.rooms input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.memory p { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1.75rem; line-height: 1.05; }
+.memory footer { margin-top: 0.6rem; font-size: 0.9375rem; color: var(--muted); }
+.rooms { border: 0; padding: 0; margin: 0 0 1.25rem; display: flex; flex-wrap: wrap; gap: 0.5rem; font-size: 1rem; }
+.rooms legend { padding: 0; margin-bottom: 0.5rem; font-size: 0.9375rem; color: var(--muted); }
 .rooms label {
   position: relative; display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1rem;
-  border: 1px solid var(--line); border-radius: 6px; background: var(--paper); cursor: pointer;
-  transition: border-color 0.12s ease-out, background-color 0.12s ease-out;
+  border: 1px solid var(--glass-edge); border-radius: 10px; background: color-mix(in oklab, var(--ground) 40%, transparent); cursor: pointer;
+  transition: opacity 0.15s ease-out;
 }
+.rooms input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
 .rooms label:hover { border-color: var(--muted); }
 .rooms label:has(input:checked) { border-color: var(--accent); background: var(--accent-low); color: var(--accent-high); }
-.rooms label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.verdict { margin: 0; min-height: 3.2em; font-size: 1.0625rem; }
+.rooms label:has(input:focus-visible) { outline: 2px solid var(--spark); outline-offset: 2px; }
+.verdict { margin: 0; min-height: 3.2em; }
 .verdict .ok { color: var(--ok); }
 .verdict .bad { color: var(--bad); }
 .demo:has(input[value="direct"]:checked) .verdict[data-room="group"],
@@ -77,37 +122,59 @@ code, pre { font-family: var(--font-mono); font-size: 0.875rem; }
   display: grid;
   grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
   gap: 4rem;
-  padding-block: 4.5rem;
-  border-bottom: 1px solid var(--line);
+  padding-block: 5.5rem;
+  border-top: 1px solid var(--line);
 }
-.band h2 { font-size: clamp(1.5rem, 2.6vw, 2rem); line-height: 1.15; }
-.band-body { max-width: 40rem; }
+.band.lit {
+  border-top-color: transparent;
+  box-shadow: 0 0 0 100vmax color-mix(in oklab, var(--accent) 7%, var(--ground));
+  clip-path: inset(0 -100vmax);
+  background: color-mix(in oklab, var(--accent) 7%, var(--ground));
+}
+.band.lit + .band { border-top-color: transparent; }
+.band h2 { font-size: clamp(2.25rem, 4.2vw, 3.5rem); line-height: 0.92; }
+.band-body { max-width: 42rem; }
 .band-body > p:first-child { margin-top: 0; }
-.rule { font-size: clamp(1.375rem, 2.4vw, 1.875rem); line-height: 1.3; margin: 0 0 2.5rem; }
-.checks, .tools { display: grid; gap: 1.25rem 2.5rem; margin: 0 0 2rem; }
-.checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.checks dt { font-weight: 600; }
-.checks dd, .tools dd { margin: 0.25rem 0 0; color: var(--muted); }
-.tools { grid-template-columns: max-content minmax(0, 1fr); gap: 0.75rem 1.5rem; }
-.tools div { display: contents; }
-.tools dd { margin: 0; }
-pre {
-  margin: 1.5rem 0; padding: 1rem 1.25rem; background: var(--raised); border: 1px solid var(--line);
-  border-radius: 6px; overflow-x: auto; line-height: 1.55;
+.rule { font-family: var(--font-display); font-weight: 500; font-size: clamp(1.9rem, 3.4vw, 2.75rem); line-height: 1.05; margin: 0 0 2.5rem; }
+.checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 0 0 2rem; }
+.checks .glass { padding: 1.25rem 1.4rem; }
+.checks dt { font-weight: 700; color: var(--accent-high); display: flex; align-items: center; gap: 0.6rem; }
+/* Each check is a node on the figure's pathways: it lights when you point at it. */
+.checks dt::before {
+  content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%;
+  background: var(--accent); opacity: 0.45;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent);
+  transition: opacity 0.2s ease-out, transform 0.2s ease-out;
 }
-.note { font-size: 0.9375rem; color: var(--muted); }
-.more { font-family: var(--font-sans); font-size: 0.9375rem; }
-.links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.75rem 1.75rem; font-family: var(--font-sans); font-size: 0.9375rem; }
+.checks .glass:hover dt::before { opacity: 1; transform: scale(1.35); background: var(--spark); }
+.checks dd { margin: 0.35rem 0 0; color: var(--muted); }
+.tools { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.75rem 1.5rem; margin: 0 0 2rem; }
+.tools div { display: contents; }
+.tools dd { margin: 0; color: var(--muted); }
+.code { margin: 1.5rem 0; }
+.code pre { margin: 0; padding: 1.1rem 1.35rem; overflow-x: auto; line-height: 1.6; color: var(--ink); mask-image: linear-gradient(to right, var(--ink) calc(100% - 2.5rem), transparent); }
+.note { font-size: 1rem; color: var(--muted); }
+.links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.75rem 1.75rem; }
 
-.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 2.5rem 3rem; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 2.5rem 3rem; border-top: 1px solid var(--line); }
 
-@media (max-width: 52rem) {
-  .hero, .band { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
-  .hero { padding-block: 2.5rem 3.5rem; }
-  .band { padding-block: 3rem; }
+@media (max-width: 60rem) {
+  .hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero-grid { min-height: 0; }
+  .demo { grid-column: 1; grid-row: auto; }
+  .hero-grid { padding-top: 21rem; }
+  .mind { --mind-anchor: 0.55; --mind-height: 0.98; --mind-base: 336px; --mind-intensity: 0.8; }
+  .band { grid-template-columns: minmax(0, 1fr); gap: 2rem; padding-block: 3.5rem; }
+}
+@media (max-width: 40rem) {
+  .nav nav { gap: 1.1rem; }
+  .nav nav a[href$="roadmap/"] { display: none; }
+  .wordmark { font-size: 1.4rem; }
   .checks { grid-template-columns: minmax(0, 1fr); }
+  .hero-grid { padding-top: 17rem; }
+  .mind { --mind-anchor: 0.5; --mind-base: 272px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .button, .rooms label { transition: none; }
-  .button:active { transform: none; }
+  .button, .rooms label, .glass::before, .checks dt::before { transition: none; }
+  .button:hover, .button:active { transform: none; }
 }

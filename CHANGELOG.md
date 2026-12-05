@@ -15,3 +15,4 @@ All notable changes are listed here, built from Conventional Commit messages. Th
 - Docker image with compose files for a single container or with Postgres
 - hosted mode with Free, Pro and Team plans, limits and Stripe billing
 - docs site on GitHub Pages, built from the Markdown in this repository
+- docs site look: an animated ASCII figure whose brain lights up with recall, glass panels, a violet palette and page transitions

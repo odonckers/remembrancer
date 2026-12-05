@@ -1,20 +1,39 @@
-/* The palette and type of the Remembrancer dashboard, shared by the landing page and the docs. */
+/* Shared by the landing page and the docs: a violet night with electric pathways. */
+@import "@fontsource-variable/darker-grotesque/index.css";
+@import "@fontsource-variable/atkinson-hyperlegible-next/index.css";
+@import "@fontsource/commit-mono/400.css";
+
 :root {
   color-scheme: light dark;
-  --paper: light-dark(#fbf8f2, #17150f);
-  --ink: light-dark(#1d1b16, #ece6da);
-  --muted: light-dark(#6b6457, #a59d8f);
-  --line: light-dark(#e4ddd0, #3a352d);
-  --raised: light-dark(#f3eee4, #201d16);
-  --accent: light-dark(#7a3b12, #e09a62);
-  --accent-low: light-dark(#f1e2d3, #3b2515);
-  --accent-high: light-dark(#55280b, #f4cba6);
-  --on-accent: light-dark(#fbf8f2, #17150f);
-  --ok: light-dark(#2f6b3a, #7cc48a);
-  --bad: light-dark(#9b2c2c, #e58a8a);
-  --font-serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ground: light-dark(oklch(97.5% 0.012 300), oklch(14% 0.035 292));
+  --raised: light-dark(oklch(94.5% 0.022 300), oklch(19% 0.048 295));
+  --ink: light-dark(oklch(23% 0.05 295), oklch(95% 0.015 300));
+  --muted: light-dark(oklch(45% 0.05 295), oklch(75% 0.04 298));
+  --line: light-dark(oklch(86% 0.03 300), oklch(31% 0.05 295));
+  --accent: light-dark(oklch(48% 0.22 300), oklch(75% 0.18 302));
+  --accent-low: light-dark(oklch(91% 0.05 302), oklch(27% 0.09 300));
+  --accent-high: light-dark(oklch(35% 0.17 300), oklch(89% 0.08 305));
+  --spark: light-dark(oklch(56% 0.23 328), oklch(84% 0.14 325));
+  --on-accent: light-dark(oklch(98% 0.01 300), oklch(14% 0.035 292));
+  --ok: light-dark(oklch(47% 0.12 152), oklch(82% 0.14 155));
+  --bad: light-dark(oklch(52% 0.18 20), oklch(78% 0.13 15));
+  --mind-glyph: light-dark(oklch(60% 0.1 298), oklch(64% 0.1 298));
+  --glass: light-dark(oklch(98% 0.01 300 / 0.62), oklch(22% 0.05 295 / 0.48));
+  --glass-edge: light-dark(oklch(100% 0 0 / 0.7), oklch(92% 0.05 300 / 0.16));
+  --glass-sheen: light-dark(oklch(100% 0 0 / 0.55), oklch(96% 0.04 305 / 0.12));
+  --font-display: "Darker Grotesque Variable", "Atkinson Hyperlegible Next Variable", sans-serif;
+  --font-body: "Atkinson Hyperlegible Next Variable", ui-sans-serif, sans-serif;
+  --font-mono: "Commit Mono", ui-monospace, monospace;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
+
+/* Pages cross-fade and lift into place; the header and figure stay put. */
+@view-transition { navigation: auto; }
+::view-transition-old(root) { animation: 180ms ease-in both vt-out; }
+::view-transition-new(root) { animation: 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both vt-in; }
+@keyframes vt-out { to { opacity: 0; transform: translateY(-6px); } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+}

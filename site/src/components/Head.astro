@@ -1,0 +1,15 @@
+---
+import Default from "@astrojs/starlight/components/Head.astro";
+---
+
+<Default />
+<script>
+  import { mountMind, whenFontReady } from "../scripts/mind";
+
+  // The landing page's figure, quiet and off to the side, behind every docs page.
+  const canvas = document.createElement("canvas");
+  canvas.className = "docs-mind";
+  canvas.setAttribute("aria-hidden", "true");
+  document.body.prepend(canvas);
+  whenFontReady().then(() => mountMind(canvas));
+</script>

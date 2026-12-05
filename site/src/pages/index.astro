@@ -8,7 +8,7 @@ const doc = (slug: string) => `${base}${slug}/`;
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -17,46 +17,54 @@ const doc = (slug: string) => `${base}${slug}/`;
       name="description"
       content="Open-source memory for any AI agent, scoped to whoever is listening. Run it yourself with Docker or connect any MCP client."
     />
+    <meta name="theme-color" content="#0d0a17" />
     <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
   </head>
   <body>
-    <header class="nav wrap">
-      <a class="wordmark" href={base}>Remembrancer</a>
-      <nav aria-label="Main">
-        <a href={doc("self-hosting")}>Docs</a>
-        <a href={repo}>GitHub</a>
-      </nav>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="nav">
+      <div class="wrap nav-row">
+        <a class="wordmark" href={base}>Remembrancer</a>
+        <nav aria-label="Main">
+          <a href={doc("self-hosting")}>Docs</a>
+          <a href={doc("roadmap")}>Roadmap</a>
+          <a href={repo}>GitHub</a>
+        </nav>
+      </div>
     </header>
 
-    <main>
-      <section class="hero wrap" aria-labelledby="hero-title">
-        <div class="hero-copy">
-          <h1 id="hero-title">Memory your agents can rely on</h1>
-          <p class="lede">Shared memory for any agent, scoped to whoever is listening.</p>
-          <div class="actions">
-            <a class="button" href={doc("self-hosting")}>Run it yourself</a>
-            <a class="quiet" href={doc("agents")}>Connect an agent</a>
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <canvas class="mind" aria-hidden="true"></canvas>
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <h1 id="hero-title">Memory your agents can rely on</h1>
+            <p class="lede">Shared memory for any agent, scoped to whoever is listening.</p>
+            <div class="actions">
+              <a class="button" href={doc("self-hosting")}>Run it yourself</a>
+              <a class="quiet" href={doc("agents")}>Connect an agent</a>
+            </div>
           </div>
-        </div>
 
-        <figure class="demo" aria-labelledby="demo-caption">
-          <figcaption id="demo-caption">Try the rule</figcaption>
-          <blockquote class="memory">
-            <p>Bob is leaving the company in March.</p>
-            <footer>Told in your direct chat with Bob. Audience: you and Bob.</footer>
-          </blockquote>
-          <fieldset class="rooms">
-            <legend>Your agent answers in</legend>
-            <label><input type="radio" name="room" value="direct" checked /> Chat with Bob</label>
-            <label><input type="radio" name="room" value="group" /> Team chat with Alice and Bob</label>
-          </fieldset>
-          <p class="verdict" data-room="direct">
-            <strong class="ok">Recalled.</strong> Everyone listening, you and Bob, heard it first hand.
-          </p>
-          <p class="verdict" data-room="group">
-            <strong class="bad">Not found.</strong> Alice wasn’t there when Bob said it, so the agent never sees it.
-          </p>
-        </figure>
+          <figure class="demo glass" aria-labelledby="demo-caption">
+            <figcaption id="demo-caption">Try the rule. The brightest light in the figure is this memory.</figcaption>
+            <blockquote class="memory">
+              <p>Bob is leaving the company in March.</p>
+              <footer>Told in your direct chat with Bob. Audience: you and Bob.</footer>
+            </blockquote>
+            <fieldset class="rooms">
+              <legend>Your agent answers in</legend>
+              <label><input type="radio" name="room" value="direct" checked /> Chat with Bob</label>
+              <label><input type="radio" name="room" value="group" /> Team chat with Alice and Bob</label>
+            </fieldset>
+            <p class="verdict" data-room="direct">
+              <strong class="ok">Recalled.</strong> Everyone listening, you and Bob, heard it first hand.
+            </p>
+            <p class="verdict" data-room="group">
+              <strong class="bad">Not found.</strong> Alice wasn’t there when Bob said it, so the agent never sees it.
+            </p>
+          </figure>
+        </div>
       </section>
 
       <section class="band wrap" aria-labelledby="rule-title">
@@ -67,19 +75,19 @@ const doc = (slug: string) => `${base}${slug}/`;
             agent’s grant covers it.
           </p>
           <dl class="checks">
-            <div>
+            <div class="glass">
               <dt>Audience</dt>
               <dd>The server freezes who was in the room when a memory was stored.</dd>
             </div>
-            <div>
+            <div class="glass">
               <dt>Sources</dt>
               <dd>A memory drawn from a document follows that document’s permissions, live.</dd>
             </div>
-            <div>
+            <div class="glass">
               <dt>Grant</dt>
               <dd>Each agent acts for one person, limited by action, kind and classification.</dd>
             </div>
-            <div>
+            <div class="glass">
               <dt>Silence</dt>
               <dd>Missing and forbidden both answer “not found”, so nothing leaks by its absence.</dd>
             </div>
@@ -92,19 +100,19 @@ const doc = (slug: string) => `${base}${slug}/`;
         <h2 id="run-title">Run it on your own hardware</h2>
         <div class="band-body">
           <p>One container with embedded Postgres, or bring your own. A laptop, a server or a NAS will do.</p>
-          <pre><code>curl -O https://raw.githubusercontent.com/odonckers/remembrancer/main/docker-compose.yml
-docker compose up -d</code></pre>
+          <div class="glass code"><pre><code>curl -O https://raw.githubusercontent.com/odonckers/remembrancer/main/docker-compose.yml
+docker compose up -d</code></pre></div>
           <p class="note">No release is tagged yet. Until then, clone the repository and run <code>docker compose up -d --build</code>.</p>
           <a class="more" href={doc("self-hosting")}>Self-hosting guide</a>
         </div>
       </section>
 
-      <section class="band wrap" aria-labelledby="agents-title">
+      <section class="band lit wrap" aria-labelledby="agents-title">
         <h2 id="agents-title">Plug in any agent that speaks MCP</h2>
         <div class="band-body">
           <p>Each agent gets its own token and four tools. No vendor owns your memory, and you can export it all as JSON.</p>
-          <pre><code>claude mcp add --transport http remembrancer http://localhost:8080/mcp \
-  --header "Authorization: Bearer rmb_agent_..."</code></pre>
+          <div class="glass code"><pre><code>claude mcp add --transport http remembrancer http://localhost:8080/mcp \
+  --header "Authorization: Bearer rmb_agent_..."</code></pre></div>
           <dl class="tools">
             <div><dt><code>recall</code></dt><dd>Search what everyone in the channel may see.</dd></div>
             <div><dt><code>remember</code></dt><dd>Store an episode, a fact or an intent.</dd></div>
@@ -140,5 +148,21 @@ docker compose up -d</code></pre>
         <li><a href={`${repo}/blob/main/LICENSE`}>AGPL-3.0</a></li>
       </ul>
     </footer>
+
+    <script>
+      import { mountMind, whenFontReady } from "../scripts/mind";
+      import { trackSheen } from "../scripts/glass";
+
+      const canvas = document.querySelector<HTMLCanvasElement>("canvas.mind");
+      if (canvas) {
+        whenFontReady().then(() => {
+          const mind = mountMind(canvas);
+          document.querySelectorAll<HTMLInputElement>('input[name="room"]').forEach((input) =>
+            input.addEventListener("change", () => mind.setState(input.value === "group" ? "withhold" : "recall")),
+          );
+        });
+      }
+      trackSheen();
+    </script>
   </body>
 </html>

@@ -12,6 +12,8 @@ export default defineConfig({
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/odonckers/remembrancer" }],
       customCss: ["./src/styles/tokens.css", "./src/styles/docs.css"],
       lastUpdated: false,
+      components: { Head: "./src/components/Head.astro" },
+      expressiveCode: { themes: ["github-dark-default", "github-light-default"] },
     }),
   ],
 });
