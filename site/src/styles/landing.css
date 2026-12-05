@@ -72,7 +72,7 @@ code, pre { font-family: var(--font-mono); font-size: 0.875rem; }
 .hero { position: relative; min-height: calc(100dvh - 4rem); display: grid; align-items: stretch; }
 .mind {
   position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0;
-  --mind-anchor: 0.6; --mind-height: 0.9; --mind-intensity: 1;
+  --mind-anchor: 0.6; --mind-height: 0.9; --mind-intensity: 1; --mind-flutes: 30;
 }
 .hero-grid {
   position: relative; z-index: 1;
@@ -163,7 +163,7 @@ code, pre { font-family: var(--font-mono); font-size: 0.875rem; }
   .hero-grid { min-height: 0; }
   .demo { grid-column: 1; grid-row: auto; }
   .hero-grid { padding-top: 21rem; }
-  .mind { --mind-anchor: 0.55; --mind-height: 0.98; --mind-base: 336px; --mind-intensity: 0.8; }
+  .mind { --mind-anchor: 0.55; --mind-height: 0.98; --mind-base: 336px; --mind-intensity: 0.8; --mind-flutes: 16; }
   .band { grid-template-columns: minmax(0, 1fr); gap: 2rem; padding-block: 3.5rem; }
 }
 @media (max-width: 40rem) {

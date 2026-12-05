@@ -6,8 +6,9 @@ type State = "recall" | "withhold";
 
 // Read from the canvas's CSS, so media queries can move and quiet the figure:
 // --mind-intensity (0 to 1), --mind-anchor (0 left to 1 right), --mind-height (share of the canvas),
-// --mind-base (where the shoulders end: a share of the canvas height, or a length in px).
-interface Options { intensity: number; anchor: number; height: number; base: string }
+// --mind-base (where the shoulders end: a share of the canvas height, or a length in px),
+// --mind-flutes (width in px of each reed of the fluted glass over the figure; 0 for none).
+interface Options { intensity: number; anchor: number; height: number; base: string; flutes: number }
 
 function readOptions(canvas: HTMLCanvasElement): Options {
   const style = getComputedStyle(canvas);
@@ -17,6 +18,7 @@ function readOptions(canvas: HTMLCanvasElement): Options {
     anchor: num("--mind-anchor", 0.7),
     height: num("--mind-height", 0.9),
     base: style.getPropertyValue("--mind-base").trim() || "1",
+    flutes: parseFloat(style.getPropertyValue("--mind-flutes")) || 0,
   };
 }
 
@@ -33,10 +35,16 @@ const OUTLINE: Array<[number, number]> = [
   [0.5, 0.05], [0.61, 0.06], [0.7, 0.1], [0.76, 0.17], [0.79, 0.26], [0.78, 0.34], [0.75, 0.41],
   [0.71, 0.46], [0.69, 0.52], [0.7, 0.58], [0.75, 0.64], [0.88, 0.7], [0.98, 0.77], [1.02, 0.88],
   [1.04, 1.06], [0.0, 1.06], [0.03, 0.88], [0.1, 0.77], [0.22, 0.7], [0.33, 0.665], [0.39, 0.62],
-  [0.41, 0.56], [0.37, 0.53], [0.31, 0.515], [0.295, 0.49], [0.3, 0.475], [0.275, 0.465], [0.285, 0.45],
-  [0.27, 0.44], [0.265, 0.425], [0.205, 0.395], [0.25, 0.37], [0.265, 0.33], [0.29, 0.315], [0.275, 0.29],
-  [0.28, 0.24], [0.31, 0.16], [0.39, 0.09],
+  [0.41, 0.56], [0.37, 0.535], [0.3, 0.528], [0.286, 0.515], [0.29, 0.5], [0.285, 0.49], [0.276, 0.478],
+  [0.282, 0.466], [0.272, 0.458], [0.268, 0.447], [0.272, 0.433], [0.258, 0.427], [0.242, 0.419],
+  [0.229, 0.405], [0.243, 0.384], [0.264, 0.352], [0.284, 0.316], [0.273, 0.29],
+  [0.278, 0.24], [0.31, 0.16], [0.39, 0.09],
 ];
+// The face, from throat to forehead, gets a thin rim of light so the profile reads crisply.
+const FACE = OUTLINE.slice(
+  OUTLINE.findIndex(([u, v]) => u === 0.41 && v === 0.56),
+  OUTLINE.findIndex(([u, v]) => u === 0.273 && v === 0.29) + 1,
+);
 const BRAIN = { x: 0.54, y: 0.23, rx: 0.2, ry: 0.14 };
 const ASPECT = 0.82;
 
@@ -89,10 +97,13 @@ export function mountMind(canvas: HTMLCanvasElement) {
   let nodes: Node[] = [];
   let edges: Edge[] = [];
   let pulses: Pulse[] = [];
-  let colors = { glyph: [0, 0, 0] as RGB, accent: [0, 0, 0] as RGB, spark: [0, 0, 0] as RGB };
+  let colors = { glyph: [0, 0, 0] as RGB, accent: [0, 0, 0] as RGB, spark: [0, 0, 0] as RGB, glass: [0, 0, 0] as RGB };
   let frame = 0, last = 0, visible = true, running = false;
   let memoryLight = 1;
   let options = readOptions(canvas);
+  let dpr = 1;
+  let fluted = false;
+  const scene = document.createElement("canvas");
 
   function readColors() {
     const probe = document.createElement("span");
@@ -102,6 +113,7 @@ export function mountMind(canvas: HTMLCanvasElement) {
       glyph: resolveColor(probe, "--mind-glyph"),
       accent: resolveColor(probe, "--accent"),
       spark: resolveColor(probe, "--spark"),
+      glass: resolveColor(probe, "--ink"),
     };
     probe.remove();
   }
@@ -112,12 +124,15 @@ export function mountMind(canvas: HTMLCanvasElement) {
 
   function layout() {
     random = mulberry32(7);
-    const dpr = Math.min(devicePixelRatio || 1, 2);
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    fluted = options.flutes > 0;
     width = canvas.clientWidth;
     height = canvas.clientHeight;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    scene.width = canvas.width;
+    scene.height = canvas.height;
 
     cellH = width < 640 ? 11 : 14;
     cellW = cellH * 0.6;
@@ -241,10 +256,12 @@ export function mountMind(canvas: HTMLCanvasElement) {
   }
 
   function draw(t: number) {
+    const g = fluted ? scene.getContext("2d")! : ctx;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const k = options.intensity;
-    ctx.clearRect(0, 0, width, height);
-    ctx.font = `${cellH * 0.92}px ${FONT_FAMILY}`;
-    ctx.textBaseline = "top";
+    g.clearRect(0, 0, width, height);
+    g.font = `${cellH * 0.92}px ${FONT_FAMILY}`;
+    g.textBaseline = "top";
 
     // Glyphs, bucketed by colour so the fill style changes only a few times a frame.
     const buckets: string[][] = Array.from({ length: 6 }, () => []);
@@ -269,36 +286,51 @@ export function mountMind(canvas: HTMLCanvasElement) {
       }
     }
     buckets.forEach((glyphs, level) => {
-      ctx.fillStyle = css(mix(colors.glyph, colors.spark, level / 5), (0.7 + level * 0.06) * k);
+      g.fillStyle = css(mix(colors.glyph, colors.spark, level / 5), (0.7 + level * 0.06) * k);
       const at = places[level];
-      for (let j = 0; j < glyphs.length; j++) ctx.fillText(glyphs[j], at[j * 2] * cellW, at[j * 2 + 1] * cellH);
+      for (let j = 0; j < glyphs.length; j++) g.fillText(glyphs[j], at[j * 2] * cellW, at[j * 2 + 1] * cellH);
     });
 
+    g.save();
+    g.lineJoin = "round";
+    g.beginPath();
+    FACE.forEach(([u, v], i) => {
+      const [x, y] = toPx(u, v);
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.strokeStyle = css(colors.glyph, 0.12 * k);
+    g.lineWidth = 6;
+    g.stroke();
+    g.strokeStyle = css(mix(colors.glyph, colors.spark, 0.4), 0.55 * k);
+    g.lineWidth = 1.2;
+    g.stroke();
+    g.restore();
+
     // Pathways and the pulses running along them, over a low glow where the brain is.
-    ctx.save();
+    g.save();
     const [gx, gy] = toPx(BRAIN.x, BRAIN.y);
-    const halo = ctx.createRadialGradient(gx, gy, 0, gx, gy, BRAIN.rx * box.w * 1.5);
+    const halo = g.createRadialGradient(gx, gy, 0, gx, gy, BRAIN.rx * box.w * 1.5);
     halo.addColorStop(0, css(colors.accent, 0.2 * k));
     halo.addColorStop(1, css(colors.accent, 0));
-    ctx.fillStyle = halo;
-    ctx.fillRect(gx - box.w, gy - box.w, box.w * 2, box.w * 2);
-    ctx.globalCompositeOperation = "lighter";
-    ctx.lineCap = "round";
+    g.fillStyle = halo;
+    g.fillRect(gx - box.w, gy - box.w, box.w * 2, box.w * 2);
+    g.globalCompositeOperation = "lighter";
+    g.lineCap = "round";
     // Glow without shadowBlur, which is slow on software rasterisers: a wide faint
     // stroke under a thin bright one.
     for (const e of edges) {
       const a = nodes[e.a], b = nodes[e.b];
       const memory = a.memory || b.memory ? memoryLight : 1;
       const lit = Math.max(a.energy, b.energy) * memory;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.quadraticCurveTo(e.cx, e.cy, b.x, b.y);
-      ctx.strokeStyle = css(colors.accent, (0.06 + lit * 0.16) * k);
-      ctx.lineWidth = 5 + lit * 4;
-      ctx.stroke();
-      ctx.strokeStyle = css(colors.accent, (0.24 + lit * 0.6) * k);
-      ctx.lineWidth = 1 + lit * 1.1;
-      ctx.stroke();
+      g.beginPath();
+      g.moveTo(a.x, a.y);
+      g.quadraticCurveTo(e.cx, e.cy, b.x, b.y);
+      g.strokeStyle = css(colors.accent, (0.06 + lit * 0.16) * k);
+      g.lineWidth = 5 + lit * 4;
+      g.stroke();
+      g.strokeStyle = css(colors.accent, (0.24 + lit * 0.6) * k);
+      g.lineWidth = 1 + lit * 1.1;
+      g.stroke();
     }
     for (const p of pulses) {
       const e = edges[p.edge];
@@ -306,37 +338,84 @@ export function mountMind(canvas: HTMLCanvasElement) {
       const u = p.t, v = 1 - u;
       const x = v * v * a.x + 2 * v * u * e.cx + u * u * b.x;
       const y = v * v * a.y + 2 * v * u * e.cy + u * u * b.y;
-      ctx.fillStyle = css(colors.spark, 0.18 * k);
-      ctx.beginPath();
-      ctx.arc(x, y, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = css(colors.spark, 0.95 * k);
-      ctx.beginPath();
-      ctx.arc(x, y, 1.8, 0, Math.PI * 2);
-      ctx.fill();
+      g.fillStyle = css(colors.spark, 0.18 * k);
+      g.beginPath();
+      g.arc(x, y, 6, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = css(colors.spark, 0.95 * k);
+      g.beginPath();
+      g.arc(x, y, 1.8, 0, Math.PI * 2);
+      g.fill();
     }
     const memory = nodes[nodes.length - 1];
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = css(colors.glyph, 0.8 * k * (1 - memoryLight));
-    ctx.beginPath();
-    ctx.arc(memory.x, memory.y, 7, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = css(colors.spark, 0.16 * k * memoryLight);
-    ctx.beginPath();
-    ctx.arc(memory.x, memory.y, 16, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = css(colors.spark, 0.7 * k * memoryLight);
-    ctx.beginPath();
-    ctx.arc(memory.x, memory.y, 9 + 3 * Math.sin(t / 300), 0, Math.PI * 2);
-    ctx.stroke();
+    g.lineWidth = 1.2;
+    g.strokeStyle = css(colors.glyph, 0.8 * k * (1 - memoryLight));
+    g.beginPath();
+    g.arc(memory.x, memory.y, 7, 0, Math.PI * 2);
+    g.stroke();
+    g.fillStyle = css(colors.spark, 0.16 * k * memoryLight);
+    g.beginPath();
+    g.arc(memory.x, memory.y, 16, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = css(colors.spark, 0.7 * k * memoryLight);
+    g.beginPath();
+    g.arc(memory.x, memory.y, 9 + 3 * Math.sin(t / 300), 0, Math.PI * 2);
+    g.stroke();
     for (const n of nodes) {
       const r = n.memory ? 4.5 : 1.4 + n.energy * 1.4;
-      ctx.fillStyle = css(n.memory ? colors.spark : colors.accent, (n.memory ? 0.25 + 0.75 * n.energy : 0.3 + n.energy * 0.6) * k);
-      ctx.beginPath();
-      ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
-      ctx.fill();
+      g.fillStyle = css(n.memory ? colors.spark : colors.accent, (n.memory ? 0.25 + 0.75 * n.energy : 0.3 + n.energy * 0.6) * k);
+      g.beginPath();
+      g.arc(n.x, n.y, r, 0, Math.PI * 2);
+      g.fill();
     }
-    ctx.restore();
+    g.restore();
+    if (fluted) compose(t);
+  }
+
+
+  // Fluted glass over the figure: the panel is cut into vertical reeds, and each
+  // reed squeezes a wider slice of the figure behind it, like a ribbed pane.
+  function compose(t: number) {
+    const W = canvas.width, H = canvas.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const left = Math.max(0, Math.round((box.x + box.w * 0.1) * dpr));
+    const right = Math.min(W, Math.round((box.x + box.w * 1.12) * dpr));
+    const bottom = Math.min(H, Math.round((box.y + box.h) * dpr));
+    if (left > 0) ctx.drawImage(scene, 0, 0, left, H, 0, 0, left, H);
+    if (right < W) ctx.drawImage(scene, right, 0, W - right, H, right, 0, W - right, H);
+    if (bottom < H) ctx.drawImage(scene, left, bottom, right - left, H - bottom, left, bottom, right - left, H - bottom);
+    const reed = Math.max(8, Math.round(options.flutes * dpr));
+    for (let x = left; x < right; x += reed) {
+      const w = Math.min(reed, right - x);
+      const span = w * 1.22;
+      ctx.drawImage(scene, x - (span - w) / 2, 0, span, bottom, x, 0, w, bottom);
+    }
+    // Light on the reeds: a bright edge, a shaded edge, and one slow reflection
+    // sweeping across the pane.
+    const k = options.intensity;
+    const sheen = ctx.createLinearGradient(0, 0, reed, 0);
+    sheen.addColorStop(0, css(colors.glass, 0.16 * k));
+    sheen.addColorStop(0.18, css(colors.glass, 0.03 * k));
+    sheen.addColorStop(0.75, css([0, 0, 0], 0));
+    sheen.addColorStop(1, css([0, 0, 0], 0.16 * k));
+    for (let x = left; x < right; x += reed) {
+      ctx.setTransform(1, 0, 0, 1, x, 0);
+      ctx.fillStyle = sheen;
+      ctx.fillRect(0, 0, Math.min(reed, right - x), bottom);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const sweep = ((t / 9000) % 1) * 1.6 - 0.3;
+    const sx = left + (right - left) * sweep;
+    const band = ctx.createLinearGradient(sx - 160 * dpr, 0, sx + 160 * dpr, bottom);
+    band.addColorStop(0, css(colors.glass, 0));
+    band.addColorStop(0.5, css(colors.glass, 0.07 * k));
+    band.addColorStop(1, css(colors.glass, 0));
+    ctx.fillStyle = band;
+    ctx.fillRect(left, 0, right - left, bottom);
+    ctx.fillStyle = css(colors.glass, 0.18 * k);
+    ctx.fillRect(left, 0, Math.max(1, dpr), bottom);
+    ctx.fillRect(right - Math.max(1, dpr), 0, Math.max(1, dpr), bottom);
   }
 
   function tick(now: number) {
