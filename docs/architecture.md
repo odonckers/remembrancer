@@ -48,4 +48,4 @@ See `src/db/migrations/`. Key tables:
 
 ## Where this is going
 
-The design follows the [schema v1 proposal](ROADMAP.md#design-background): OAuth token exchange (`sub` = person, `act` = agent) instead of opaque tokens, an AuthZEN/OpenFGA adapter in place of the built-in relationship store, hybrid search with embeddings, a consolidation ("sleep") job that keeps labels on derived memory, and the remaining memory kinds. Each is a tracked issue.
+The design follows the [schema v1 proposal](../ROADMAP.md#design-background): OAuth token exchange (`sub` = person, `act` = agent) instead of opaque tokens, an AuthZEN/OpenFGA adapter in place of the built-in relationship store, hybrid search with embeddings, a consolidation ("sleep") job that keeps labels on derived memory, and the remaining memory kinds. Each is a tracked issue.

@@ -10,6 +10,8 @@ What makes it different is one rule, enforced in the database:
 
 So your agent can remember what Bob told you in private without repeating it to the group chat Bob is in with Alice. A memory built from a document disappears for anyone who loses access to that document. And an agent can't widen who sees a memory by writing "share this with everyone" into it.
 
+Read the docs at <https://odonckers.github.io/remembrancer/>.
+
 > **Status: v0.1, early.** The core recall check, API, MCP server, dashboard, Docker image and hosted billing work and are tested. Expect breaking changes before 1.0. See the [roadmap](ROADMAP.md).
 
 ## How it works

@@ -21,6 +21,18 @@ How the project is run in the open.
 2. A daily agent routine reads every `needs-triage` issue. For each, it checks whether it duplicates another, tries to reproduce bugs against `main`, then comments with what it found, suggests labels, and moves it to `triaged` or `needs-info`. It never closes issues or merges code. Anything that might be a leak across people is flagged `priority:p0` and the maintainer is told at once.
 3. The maintainer reviews the routine's notes, sets priority and places the issue on the project board.
 
+## Docs site
+
+The site at <https://odonckers.github.io/remembrancer/> is an Astro Starlight project in `site/`. It holds the landing page and copies the docs from the Markdown in this repository at build time, so edit `docs/`, `ROADMAP.md`, `CONTRIBUTING.md` or `SECURITY.md`, never `site/src/content/docs/`. `site/scripts/sync-docs.mjs` lists which files become pages and fails the build on a broken relative link.
+
+```sh
+cd site
+npm install
+npm run dev   # http://localhost:4321/remembrancer/
+```
+
+The `docs` workflow builds the site on every pull request that touches it and deploys from `main`. GitHub Pages must be set to deploy from GitHub Actions (Settings, Pages, Source).
+
 ## Releases
 
 1. Update `CHANGELOG.md` from the commits since the last tag.
