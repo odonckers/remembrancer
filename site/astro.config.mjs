@@ -2,8 +2,7 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 
 export default defineConfig({
-  site: "https://odonckers.github.io",
-  base: "/remembrancer",
+  site: "https://remembrancer.odonckers.dev",
   trailingSlash: "always",
   integrations: [
     starlight({
