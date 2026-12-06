@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 const site = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = resolve(site, "..");
 const out = join(site, "src/content/docs");
-const base = "/remembrancer";
 const blob = "https://github.com/odonckers/remembrancer/blob/main";
 
 // Sidebar order follows this list.
@@ -30,7 +29,7 @@ function rewriteLink(target, from) {
   if (!existsSync(join(repo, file))) throw new Error(`${from}: broken link to ${target}`);
   const anchor = hash ? `#${hash}` : "";
   const page = bySource.get(file);
-  return page ? `${base}/${page.slug}/${anchor}` : `${blob}/${file}${anchor}`;
+  return page ? `/${page.slug}/${anchor}` : `${blob}/${file}${anchor}`;
 }
 
 function convert(markdown, page) {
